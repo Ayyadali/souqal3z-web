@@ -27,6 +27,8 @@ export default {
       const legacyId = url.pathname === '/ad.html' ? url.searchParams.get('id') : null;
       if (match) return adPage(Number(match[1]), request, env);
       if (legacyId && /^\d+$/.test(legacyId)) return adPage(Number(legacyId), request, env);
+      const invite = url.pathname.match(/^\/i\/([A-Za-z0-9]{5})\/?$/);
+      if (invite) return invitePage(invite[1].toUpperCase(), request, env);
       if (url.pathname === '/sitemap-ads.xml') return sitemap(env);
       if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
     }
@@ -43,7 +45,7 @@ function json(data) {
 function appleAppSiteAssociation(env) {
   return {
     applinks: {
-      details: [{ appIDs: [`${env.APPLE_TEAM_ID}.${env.IOS_BUNDLE_ID}`], components: [{ '/': '/ad/*' }] }],
+      details: [{ appIDs: [`${env.APPLE_TEAM_ID}.${env.IOS_BUNDLE_ID}`], components: [{ '/': '/ad/*' }, { '/': '/i/*' }] }],
     },
   };
 }
@@ -301,6 +303,71 @@ async function adPage(id, request, env) {
     }),
     200,
     au ? 60 : 300,
+  );
+}
+
+// صفحة رابط الدعوة /i/CODE: تحميل التطبيق + الرمز للتسجيل (والتطبيق يفتحها مباشرة إذا كان محمّل)
+function invitePage(code, request, env) {
+  if (!/^[A-Z2-9]{5}$/.test(code)) {
+    return html(shell({ title: 'رابط دعوة غير صحيح | سوق العز', noindex: true, body: stateBox('رابط الدعوة غير صحيح. تقدر تحمّل التطبيق وتسجّل بدون رمز.') }), 404, 300);
+  }
+  const ua = request.headers.get('user-agent') || '';
+  const openHref = /android/i.test(ua)
+    ? `intent://i/${code}#Intent;scheme=${env.APP_SCHEME};package=${env.ANDROID_PACKAGE};end`
+    : `${env.APP_SCHEME}://i/${code}`;
+  const body = `
+  <style>
+    .inv{max-width:520px;margin:28px auto 40px;text-align:center}
+    .inv-hero{background:var(--green,#1F5C45);color:#fff;border-radius:24px;padding:28px 20px}
+    .inv-hero .em{font-size:44px}.inv-hero h1{font-size:24px;margin:8px 0}.inv-hero p{opacity:.92;line-height:1.9;margin:0}
+    .inv-code{margin:18px auto 6px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border:2px dashed #D9D3C7;border-radius:16px;padding:12px 16px}
+    .inv-code b{font-size:30px;letter-spacing:6px;direction:ltr}
+    .inv-code button{border:0;background:#EEF4F0;color:#1F5C45;font:inherit;font-weight:700;border-radius:10px;padding:8px 14px;cursor:pointer}
+    .inv-steps{list-style:none;padding:0;margin:18px 0;display:grid;gap:10px;text-align:right}
+    .inv-steps li{background:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center}
+    .inv-steps span{flex:none;width:30px;height:30px;border-radius:50%;background:#1F5C45;color:#fff;display:grid;place-items:center;font-weight:700}
+    .inv-actions{display:grid;gap:12px;justify-items:center;margin-top:8px}
+    .inv small{display:block;color:#6B655B;margin-top:14px;line-height:1.8}
+  </style>
+  <main class="container">
+    <div class="inv">
+      <div class="inv-hero">
+        <div class="em">🤝</div>
+        <h1>انضم لسوق العز وإعلانك الأول مميز ⭐</h1>
+        <p>بيع واشترِ الغنم والإبل والبقر في كل الخليج، والنشر مجاني.<br>سجّل برمز الدعوة وانشر أول إعلان، وتاخذ <b>تمييز يوم مجاني</b>.</p>
+      </div>
+      <div class="inv-code"><b>${esc(code)}</b><button type="button" id="copy">نسخ الرمز</button></div>
+      <ol class="inv-steps">
+        <li><span>1</span><div>حمّل تطبيق سوق العز</div></li>
+        <li><span>2</span><div>سجّل برقم جوالك واكتب الرمز <b dir="ltr">${esc(code)}</b> في خانة «رمز الدعوة»</div></li>
+        <li><span>3</span><div>انشر أول إعلان، ويتميّز يوم كامل مجانًا ⭐</div></li>
+      </ol>
+      <div class="inv-actions">
+        <a data-store>حمّل التطبيق</a>
+        <a class="btn outline sm" href="${esc(openHref)}">عندك التطبيق؟ افتحه</a>
+      </div>
+      <small>الدعوة للحسابات الجديدة فقط، والمكافأة بعد نشر أول إعلان.</small>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var b = document.getElementById('copy');
+      b.addEventListener('click', function () {
+        var done = function () { b.textContent = 'تم النسخ ✓'; };
+        if (navigator.clipboard) navigator.clipboard.writeText('${code}').then(done, done); else done();
+      });
+    })();
+  </script>`;
+  return html(
+    shell({
+      title: 'دعوة لسوق العز | إعلانك الأول مميز',
+      description: 'سجّل في سوق العز برمز الدعوة وانشر أول إعلان، وتاخذ تمييز يوم مجاني. غنم وإبل وبقر في كل الخليج.',
+      ogTitle: 'انضم لسوق العز وإعلانك الأول مميز ⭐',
+      noindex: true,
+      body,
+    }),
+    200,
+    3600,
   );
 }
 
