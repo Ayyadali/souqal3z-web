@@ -5,8 +5,7 @@ window.SOUQ = {
   scheme: 'souqal3z',
   androidPackage: 'com.souqal3z.app',
   storeUrl: 'https://play.google.com/store/apps/details?id=com.souqal3z.app',
-  // اجعلها true بعد نشر التطبيق في Google Play
-  storeLive: false,
+  storeLive: true, // منشور في Google Play من 1 ديسمبر 2026
   iosUrl: 'https://apps.apple.com/app/id6832979469',
 };
 
