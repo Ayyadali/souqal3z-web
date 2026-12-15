@@ -1,6 +1,7 @@
 // خادم موقع سوق العز على Cloudflare
 // - صفحة الإعلان /ad/123 تُبنى على الخادم: تظهر صورة الإعلان وسعره عند مشاركته في واتساب، وتقرؤها محركات البحث
 // - /sitemap-ads.xml خريطة الإعلانات النشطة، تتحدث تلقائيًا
+// - صفحة هبوط الحملات /go/snap1 مع عدّاد الزيارات وضغطات التحميل
 // - بقية الملفات تُقدَّم كما هي من المجلد
 
 const SITE = 'https://souqal3z.com';
@@ -9,7 +10,7 @@ const SYMBOLS = { SAR: 'ر.س', AED: 'د.إ', KWD: 'د.ك', QAR: 'ر.ق', BHD: '
 const GENDER = { male: 'ذكر', female: 'أنثى', mixed: 'مختلط' };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (url.hostname.startsWith('www.')) {
@@ -17,7 +18,16 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
 
+    const hit = url.pathname.match(/^\/go\/([a-z0-9-]{2,30})\/(view|click)$/);
+    if (hit) {
+      if (request.method !== 'POST') return new Response(null, { status: 405 });
+      ctx.waitUntil(countCampaign(hit[1], hit[2], request, env));
+      return new Response(null, { status: 204 });
+    }
+
     if (request.method === 'GET' || request.method === 'HEAD') {
+      const go = url.pathname.match(/^\/go\/([a-z0-9-]{2,30})\/?$/);
+      if (go) return goPage(go[1], request, env);
       // روابط تفتح التطبيق مباشرة (آيفون وأندرويد)
       if (url.pathname === '/.well-known/apple-app-site-association' || url.pathname === '/apple-app-site-association') {
         return json(appleAppSiteAssociation(env));
@@ -35,6 +45,36 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
+const IOS_STORE = 'https://apps.apple.com/app/id6832979469';
+
+// صفحة الحملة: زر التحميل يفتح متجر جوال الزائر، واسم الحملة يظهر في تقارير Google Play
+async function goPage(slug, request, env) {
+  const res = await env.ASSETS.fetch(new Request(new URL('/go.html', request.url)));
+  if (!res.ok) return res;
+  let page = await res.text();
+  if (/android/i.test(request.headers.get('user-agent') || '')) {
+    const referrer = encodeURIComponent(`utm_source=${slug}&utm_campaign=${slug}`);
+    page = page.replaceAll(IOS_STORE, `https://play.google.com/store/apps/details?id=${env.ANDROID_PACKAGE}&amp;referrer=${referrer}`);
+  }
+  return html(page, 200, 0);
+}
+
+// القاعدة تتجاهل أي حملة غير مسجّلة في جدول campaigns، وتعطّل العدّاد لا يأثر على الصفحة
+async function countCampaign(slug, kind, request, env) {
+  const ua = request.headers.get('user-agent') || '';
+  const platform = /android/i.test(ua) ? 'android' : /iphone|ipad|ipod/i.test(ua) ? 'ios' : 'other';
+  try {
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/track_campaign`, {
+      method: 'POST',
+      headers: { apikey: env.SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_slug: slug, p_kind: kind, p_platform: platform }),
+    });
+    if (!res.ok) console.error('track_campaign', res.status);
+  } catch (e) {
+    console.error('track_campaign', String(e));
+  }
+}
 
 function json(data) {
   return new Response(JSON.stringify(data), {
