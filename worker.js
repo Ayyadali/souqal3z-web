@@ -259,8 +259,10 @@ async function adPage(id, request, env) {
     [ad.title, pageUrl],
   ].filter(Boolean);
 
+  // Product فقط إذا فيه سعر: قوقل تعتبر المنتج بدون عرض سعر خطأ في النتائج المنسّقة
+  const hasPrice = au ? (au.current_price ?? au.start_price) != null : ad.price != null;
   const ld = [
-    {
+    hasPrice && {
       '@context': 'https://schema.org',
       '@type': 'Product',
       name: ad.title,
@@ -269,7 +271,7 @@ async function adPage(id, request, env) {
       category: ad.category?.name_ar,
       url: pageUrl,
       offers:
-        ad.price != null
+        hasPrice
           ? {
               '@type': 'Offer',
               price: Number(au ? au.current_price ?? au.start_price : ad.price),
@@ -284,7 +286,7 @@ async function adPage(id, request, env) {
       '@type': 'BreadcrumbList',
       itemListElement: crumbs.map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })),
     },
-  ];
+  ].filter(Boolean);
 
   const body = `
   <main class="container">

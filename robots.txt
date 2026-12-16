@@ -1,5 +1,24 @@
+# سوق العز: محركات البحث ومحركات الذكاء الاصطناعي مرحّب بها
 User-agent: *
 Allow: /
+Disallow: /go/
+Disallow: /i/
+
+# محركات الذكاء الاصطناعي (بحث وإجابات)
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: Bingbot
+Allow: /
+Disallow: /go/
+Disallow: /i/
 
 Sitemap: https://souqal3z.com/sitemap.xml
 Sitemap: https://souqal3z.com/sitemap-ads.xml
