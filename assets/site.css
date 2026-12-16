@@ -200,7 +200,7 @@ p { margin: 0; }
 .footer a { color: #E6EEE9; text-decoration: none; }
 .footer a:hover { color: var(--gold); }
 .footer .small { font-size: 13px; color: #94A89E; }
-@media (min-width: 820px) { .footer .container { grid-template-columns: 1fr auto; align-items: start; } }
+@media (min-width: 820px) { .footer .container { grid-template-columns: 1fr auto; align-items: start; } .footer nav { max-width: 560px; } }
 
 /* ---------- صفحات المحتوى (الشروط والخصوصية والعمولة) ---------- */
 .page-head { background: var(--night); color: #fff; padding: 40px 0 44px; }
@@ -337,3 +337,21 @@ p { margin: 0; }
 .auction-box .ad-price { margin: 2px 0; }
 .auction-meta { font-size: 13px; color: var(--ink-soft); }
 .hero .store-pair { justify-content: flex-start; }
+
+/* صفحات الأقسام (/sheep ، /sheep/نعيمي ، /sheep/الرياض) */
+.breeds a { color: inherit; text-decoration: none; }
+.breeds a:hover { text-decoration: underline; }
+.land-crumbs { padding-top: 0; margin-bottom: 10px; }
+.land-crumbs, .land-crumbs a { color: #B9C9C0; }
+.live-count { display: inline-block; margin-top: 14px; background: var(--gold); color: var(--night); border-radius: 999px; padding: 3px 14px; font-weight: 700; font-size: 14px; }
+.land { padding-top: 24px; padding-bottom: 48px; }
+.land-sub { font-size: 16px; margin: 6px 0 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 14px; font-size: 14px; color: var(--ink); text-decoration: none; }
+.chip:hover { border-color: var(--green); }
+.chip b { color: var(--green); }
+.land-empty { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; color: var(--ink-soft); }
+.land-text { max-width: 760px; margin-top: 36px; }
+.land-text h2 { font-size: 20px; margin: 28px 0 8px; }
+.land-text h3 { font-size: 16px; margin: 14px 0 4px; }
+.land-text p { line-height: 1.9; color: var(--ink-soft); }

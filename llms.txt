@@ -26,6 +26,7 @@
 
 - [الصفحة الرئيسية](https://souqal3z.com/): تعريف بالتطبيق وأسئلة شائعة.
 - [أحدث الإعلانات](https://souqal3z.com/ads.html): إعلانات الحلال المعروضة الآن، مع التصفية حسب الدولة والمدينة والقسم والسلالة.
+- [غنم للبيع](https://souqal3z.com/sheep)، [إبل للبيع](https://souqal3z.com/camels)، [ماعز للبيع](https://souqal3z.com/goats)، [أبقار للبيع](https://souqal3z.com/cattle)، [خيل للبيع](https://souqal3z.com/horses): صفحة لكل قسم فيها عدد الإعلانات الحالي وروابط السلالات والمدن. للدول الأخرى أضف رمز الدولة، مثل https://souqal3z.com/kw/camels.
 - [العمولة](https://souqal3z.com/commission.html): كيف تُحسب عمولة 1% وكيف تُسدَّد.
 - [الشروط والأحكام](https://souqal3z.com/terms.html)
 - [سياسة الخصوصية](https://souqal3z.com/privacy.html)

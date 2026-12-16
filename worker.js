@@ -39,6 +39,8 @@ export default {
       if (legacyId && /^\d+$/.test(legacyId)) return adPage(Number(legacyId), request, env);
       const invite = url.pathname.match(/^\/i\/([A-Za-z0-9]{5})\/?$/);
       if (invite) return invitePage(invite[1].toUpperCase(), request, env);
+      const land = url.pathname.match(LAND_RE);
+      if (land) return landingPage(land[1], land[2], land[3], env);
       if (url.pathname === '/sitemap-ads.xml') return sitemap(env);
       if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
     }
@@ -169,7 +171,7 @@ function openAppHref(env, id, userAgent) {
 
 async function adPage(id, request, env) {
   const select =
-    'id,title,price,is_negotiable,currency_code,quantity,gender,status,is_udhiya,description,bumped_at,' +
+    'id,title,price,is_negotiable,currency_code,country_code,quantity,gender,status,is_udhiya,description,bumped_at,' +
     'city:cities(name_ar),breed:breeds(name_ar),category:categories(name_ar,slug),age:age_options(name_ar),' +
     'media:ad_media(storage_path,media_type,sort_order)';
   const auctionSelect = ',sale_type,auction:auctions(current_price,start_price,ends_at,status,bid_count)';
@@ -255,7 +257,14 @@ async function adPage(id, request, env) {
   const crumbs = [
     ['الرئيسية', `${SITE}/`],
     ['الإعلانات', `${SITE}/ads.html`],
-    ad.category ? [ad.category.name_ar, `${SITE}/ads.html?cat=${ad.category.slug}`] : null,
+    ad.category && LAND_CATS.includes(ad.category.slug)
+      ? [ad.category.name_ar, SITE + landPath(String(ad.country_code || 'sa').toLowerCase(), ad.category.slug)]
+      : ad.category
+        ? [ad.category.name_ar, `${SITE}/ads.html?cat=${ad.category.slug}`]
+        : null,
+    ad.category && ad.breed && LAND_CATS.includes(ad.category.slug)
+      ? [ad.breed.name_ar, SITE + landPath(String(ad.country_code || 'sa').toLowerCase(), ad.category.slug, ad.breed.name_ar)]
+      : null,
     [ad.title, pageUrl],
   ].filter(Boolean);
 
@@ -500,6 +509,11 @@ ${body}
       <nav aria-label="روابط">
         <a href="/">الرئيسية</a>
         <a href="/ads.html">الإعلانات</a>
+        <a href="/sheep">غنم للبيع</a>
+        <a href="/camels">إبل للبيع</a>
+        <a href="/goats">ماعز للبيع</a>
+        <a href="/cattle">أبقار للبيع</a>
+        <a href="/horses">خيل للبيع</a>
         <a href="/terms.html">شروط الاستخدام</a>
         <a href="/privacy.html">سياسة الخصوصية</a>
         <a href="/commission.html">سياسة العمولة</a>
@@ -534,10 +548,285 @@ async function sitemap(env) {
   } catch {
     return new Response('', { status: 503, headers: { 'Retry-After': '300' } });
   }
-  const urls = rows
-    .map((r) => `  <url><loc>${SITE}/ad/${r.id}</loc><lastmod>${new Date(r.bumped_at).toISOString()}</lastmod></url>`)
+  let pages = [];
+  try {
+    pages = await landingSitemapUrls(env);
+  } catch {
+    pages = [];
+  }
+  const urls = pages
+    .map((u) => `  <url><loc>${esc(u)}</loc><changefreq>daily</changefreq></url>`)
+    .concat(rows.map((r) => `  <url><loc>${SITE}/ad/${r.id}</loc><lastmod>${new Date(r.bumped_at).toISOString()}</lastmod></url>`))
     .join('\n');
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`, {
     headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=1800' },
   });
+}
+
+// ===================== صفحات الأقسام للبحث (SEO / GEO) =====================
+// /sheep ← غنم للبيع في السعودية · /sheep/نعيمي ← سلالة · /sheep/الرياض ← مدينة
+// الدول الأخرى بنفس الشكل مع بادئة: /ae/sheep · /kw/camels/الجهراء
+const LAND_CATS = ['sheep', 'goats', 'camels', 'cattle', 'horses'];
+const LAND_COUNTRIES = {
+  sa: { code: 'SA', name: 'السعودية' },
+  ae: { code: 'AE', name: 'الإمارات' },
+  kw: { code: 'KW', name: 'الكويت' },
+  qa: { code: 'QA', name: 'قطر' },
+  bh: { code: 'BH', name: 'البحرين' },
+  om: { code: 'OM', name: 'عُمان' },
+};
+const LAND_RE = /^\/(?:(ae|kw|qa|bh|om)\/)?(sheep|goats|camels|cattle|horses)(?:\/([^/]+))?\/?$/;
+
+const slugName = (name) => String(name).trim().replace(/\s+/g, '-');
+const nameFromSlug = (slug) => {
+  try {
+    return decodeURIComponent(slug).replace(/-/g, ' ').trim();
+  } catch {
+    return null;
+  }
+};
+const landPath = (cc, cat, sub) =>
+  `${cc && cc !== 'sa' ? `/${cc}` : ''}/${cat}${sub ? `/${encodeURIComponent(slugName(sub))}` : ''}`;
+
+// «غنم نعيمي للبيع» لكن «العربي الأصيل للبيع» و«عجول تسمين للبيع»
+const breedHeading = (catName, breed) => (/^ال|\s/.test(breed) ? breed : `${catName} ${breed}`);
+
+// الحد الزمني مقرّب للساعة: نفس الاستعلام يُخزَّن مؤقتًا بدل ما يتغير كل طلب
+function hourCutoff() {
+  const t = Date.now() - LIFETIME_DAYS * 86400000;
+  return new Date(t - (t % 3600000)).toISOString();
+}
+
+async function landingData(env, cc, catSlug) {
+  const country = LAND_COUNTRIES[cc];
+  const cats = await rest(env, `categories?select=id,slug,name_ar,allows_udhiya&slug=eq.${catSlug}&is_active=eq.true`).catch(() =>
+    rest(env, `categories?select=id,slug,name_ar&slug=eq.${catSlug}&is_active=eq.true`),
+  );
+  const cat = cats[0];
+  if (!cat) return null;
+  const [breeds, cities, rows] = await Promise.all([
+    rest(env, `breeds?select=id,name_ar&category_id=eq.${cat.id}&is_active=eq.true&order=sort_order`),
+    rest(env, `cities?select=id,name_ar&country_code=eq.${country.code}&is_active=eq.true&order=sort_order`),
+    rest(
+      env,
+      `ads?select=breed_id,city_id&status=eq.active&blocked_at=is.null&bumped_at=gt.${encodeURIComponent(hourCutoff())}` +
+        `&country_code=eq.${country.code}&category_id=eq.${cat.id}&limit=5000`,
+    ),
+  ]);
+  const byBreed = new Map();
+  const byCity = new Map();
+  for (const r of rows) {
+    if (r.breed_id) byBreed.set(r.breed_id, (byBreed.get(r.breed_id) || 0) + 1);
+    if (r.city_id) byCity.set(r.city_id, (byCity.get(r.city_id) || 0) + 1);
+  }
+  return { country, cat, breeds, cities, total: rows.length, byBreed, byCity };
+}
+
+async function landingAds(env, d, filter) {
+  const select =
+    'id,title,price,currency_code,bumped_at,is_udhiya,city:cities(name_ar),media:ad_media(storage_path,media_type,sort_order)';
+  return rest(
+    env,
+    `ads?select=${encodeURIComponent(select)}&status=eq.active&blocked_at=is.null&bumped_at=gt.${encodeURIComponent(hourCutoff())}` +
+      `&country_code=eq.${d.country.code}&category_id=eq.${d.cat.id}${filter}&order=bumped_at.desc&limit=12`,
+  );
+}
+
+function agoText(iso) {
+  const m = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (m < 60) return 'قبل دقائق';
+  const h = Math.round(m / 60);
+  if (h < 24) return h === 1 ? 'قبل ساعة' : h === 2 ? 'قبل ساعتين' : `قبل ${h} ساعات`;
+  const days = Math.round(h / 24);
+  return days === 1 ? 'أمس' : days === 2 ? 'قبل يومين' : `قبل ${days} يومًا`;
+}
+
+function adCardHtml(env, ad) {
+  const media = (ad.media || []).filter((m) => m.media_type !== 'video').sort((a, b) => a.sort_order - b.sort_order);
+  const img = media.length ? `<img src="${esc(mediaUrl(env, media[0].storage_path))}" alt="${esc(ad.title)}" loading="lazy" decoding="async">` : '';
+  return `<a class="ad-card" href="/ad/${ad.id}"><div class="ad-card-pic">${img}${ad.is_udhiya ? '<span class="ad-card-tag">للأضحية</span>' : ''}</div>
+  <div class="ad-card-body"><h3>${esc(ad.title)}</h3><div class="ad-card-price">${esc(priceText(ad))}</div>
+  <div class="ad-card-meta"><span>${esc(ad.city?.name_ar || '')}</span><span>${esc(agoText(ad.bumped_at))}</span></div></div></a>`;
+}
+
+const chipsHtml = (items) =>
+  items.length ? `<div class="chips">${items.map(([label, href, n]) => `<a class="chip" href="${esc(href)}">${esc(label)}${n ? ` <b>${n}</b>` : ''}</a>`).join('')}</div>` : '';
+
+async function landingPage(cc, catSlug, sub, env) {
+  cc = cc || 'sa';
+  let d;
+  try {
+    d = await landingData(env, cc, catSlug);
+  } catch {
+    return html(shell({ title: 'سوق العز', body: stateBox('تعذّر تحميل الإعلانات الآن. حاول بعد قليل.'), noindex: true }), 503, 0);
+  }
+  if (!d) return html(shell({ title: 'الصفحة غير موجودة | سوق العز', body: stateBox('ما لقينا هذي الصفحة.'), noindex: true }), 404, 300);
+  const { country, cat } = d;
+  const where = `في ${country.name}`;
+
+  // صفحة سلالة أو مدينة
+  let breed = null;
+  let city = null;
+  if (sub) {
+    const name = nameFromSlug(sub);
+    breed = d.breeds.find((b) => b.name_ar === name) || null;
+    if (!breed) city = d.cities.find((c) => c.name_ar === name) || null;
+    if (!breed && !city) return html(shell({ title: 'الصفحة غير موجودة | سوق العز', body: stateBox('ما لقينا هذي الصفحة.'), noindex: true }), 404, 300);
+  }
+
+  const count = breed ? d.byBreed.get(breed.id) || 0 : city ? d.byCity.get(city.id) || 0 : d.total;
+  const heading = breed
+    ? `${breedHeading(cat.name_ar, breed.name_ar)} للبيع ${where}`
+    : city
+      ? `${cat.name_ar} للبيع في ${city.name_ar}`
+      : `${cat.name_ar} للبيع ${where}`;
+  const canonical = SITE + landPath(cc, catSlug, breed?.name_ar || city?.name_ar);
+  const catUrl = landPath(cc, catSlug);
+
+  let ads = [];
+  try {
+    ads = await landingAds(env, d, breed ? `&breed_id=eq.${breed.id}` : city ? `&city_id=eq.${city.id}` : '');
+  } catch {
+    ads = [];
+  }
+
+  const breedChips = d.breeds
+    .map((b) => [b.name_ar, landPath(cc, catSlug, b.name_ar), d.byBreed.get(b.id) || 0])
+    .filter(([, , n]) => n > 0 || !d.total)
+    .filter(([label]) => label !== breed?.name_ar);
+  const cityChips = d.cities
+    .map((c) => [c.name_ar, landPath(cc, catSlug, c.name_ar), d.byCity.get(c.id) || 0])
+    .filter(([, , n]) => n > 0)
+    .filter(([label]) => label !== city?.name_ar)
+    .sort((a, b) => b[2] - a[2])
+    .slice(0, 16);
+  const otherCountries = Object.entries(LAND_COUNTRIES)
+    .filter(([k]) => k !== cc)
+    .map(([k, c]) => [c.name, landPath(k, catSlug), 0]);
+
+  const browseHref = `/ads.html?cat=${catSlug}`;
+  const intro = breed
+    ? `إعلانات ${breedHeading(cat.name_ar, breed.name_ar)} المعروضة للبيع ${where}، من أصحابها مباشرة مع الصور والعمر والمدينة.`
+    : city
+      ? `إعلانات ${cat.name_ar} المعروضة للبيع في ${city.name_ar}، من أصحابها مباشرة مع الصور والسلالة والعمر.`
+      : `${d.breeds.slice(0, 4).map((b) => b.name_ar).join(' و')} وغيرها، من أصحابها مباشرة. التصفح مجاني والتواصل مع البائع من التطبيق.`;
+  const liveText = count
+    ? `${count} ${count === 1 ? 'إعلان معروض' : count === 2 ? 'إعلانان معروضان' : 'إعلان معروض'} الآن`
+    : 'ما فيه إعلانات معروضة الآن';
+
+  const faq = [
+    ['كيف أتواصل مع البائع؟', 'افتح الإعلان في تطبيق سوق العز، وتلقى زر الاتصال وواتساب. التواصل مع البائع مجاني.'],
+    ['هل سوق العز مجاني؟', 'نعم. التصفح ونشر الإعلانات والتواصل مجانية، والعمولة الوحيدة 1% يدفعها البائع بعد إتمام البيع.'],
+    cat.allows_udhiya !== false
+      ? [`هل ألقى ${cat.name_ar} مناسبة للأضحية؟`, 'نعم، فيه فلتر «للأضحية» في التطبيق يعرض الإعلانات اللي حدّد أصحابها إنها مناسبة للأضحية.']
+      : null,
+    ['كيف أحمي نفسي عند الشراء؟', 'عاين الحلال بنفسك قبل الدفع، ولا تحوّل عربونًا لشخص ما قابلته. وإذا شككت في إعلان، بلّغ عنه من داخل التطبيق.'],
+    [`عندي ${cat.name_ar} للبيع، كيف أعرضها؟`, 'حمّل تطبيق سوق العز وسجّل برقم جوالك، ثم أضف إعلانك بالصور والسلالة والمدينة. النشر مجاني.'],
+  ].filter(Boolean);
+
+  const crumbs = [
+    ['الرئيسية', `${SITE}/`],
+    [`${cat.name_ar} ${where}`, SITE + catUrl],
+    breed || city ? [heading, canonical] : null,
+  ].filter(Boolean);
+
+  const ld = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: heading,
+      url: canonical,
+      inLanguage: 'ar',
+      isPartOf: { '@id': `${SITE}/#site` },
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: ads.length,
+        itemListElement: ads.map((a, i) => ({ '@type': 'ListItem', position: i + 1, url: `${SITE}/ad/${a.id}`, name: a.title })),
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: crumbs.map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })),
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+    },
+  ];
+
+  const body = `
+  <div class="page-head browse-head">
+    <div class="container">
+      <nav class="crumbs land-crumbs" aria-label="مسار الصفحة">${crumbs
+        .slice(0, -1)
+        .map(([name, item]) => `<a href="${esc(item.replace(SITE, '') || '/')}">${esc(name)}</a>`)
+        .join(' <span aria-hidden="true">‹</span> ')}</nav>
+      <h1>${esc(heading)}</h1>
+      <p>${esc(intro)}</p>
+      <span class="live-count">${esc(liveText)}</span>
+    </div>
+  </div>
+  <div class="sadu thin" aria-hidden="true"></div>
+  <main class="container browse land">
+    ${breedChips.length ? `<h2 class="land-sub">${breed ? `سلالات ${esc(cat.name_ar)} ثانية` : 'حسب السلالة'}</h2>${chipsHtml(breedChips)}` : ''}
+    ${cityChips.length ? `<h2 class="land-sub">حسب المدينة</h2>${chipsHtml(cityChips)}` : ''}
+    ${
+      ads.length
+        ? `<div class="ads-grid">${ads.map((a) => adCardHtml(env, a)).join('')}</div>`
+        : `<p class="land-empty">ما فيه إعلانات ${esc(breed ? breed.name_ar : cat.name_ar)} معروضة ${city ? `في ${esc(city.name_ar)}` : esc(where)} الحين. تصفّح ${esc(cat.name_ar)} في مدن ثانية، أو حمّل التطبيق وفعّل التنبيهات.</p>`
+    }
+    <div class="browse-more"><a class="btn green" href="${esc(breed || city ? catUrl : browseHref)}">${
+      breed || city ? `كل إعلانات ${esc(cat.name_ar)} ${esc(where)}` : `تصفّح كل إعلانات ${esc(cat.name_ar)}${d.total ? ` (${d.total})` : ''}`
+    }</a></div>
+    <section class="land-text">
+      <h2>عن ${esc(heading)} في سوق العز</h2>
+      <p>سوق العز تطبيق إعلانات للحلال في دول الخليج. تقدر تتصفح إعلانات ${esc(cat.name_ar)} ${esc(where)} وتفلتر حسب السلالة والمدينة والعمر. كل إعلان فيه صور الحلال وتفاصيله، والتواصل مع صاحبه مباشرة بالاتصال أو واتساب من داخل التطبيق، بدون وسيط في البيع أو الدفع.</p>
+      <h2>أسئلة شائعة</h2>
+      ${faq.map(([q, a]) => `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join('')}
+      <h2>${esc(cat.name_ar)} في دول الخليج الثانية</h2>
+      ${chipsHtml(otherCountries)}
+    </section>
+  </main>`;
+
+  return html(
+    shell({
+      title: `${heading} | سوق العز`,
+      description: `${liveText}. ${intro}`.slice(0, 160),
+      canonical,
+      jsonLd: ld,
+      noindex: (breed || city || cc !== 'sa') && !count,
+      body,
+    }),
+    200,
+    600,
+  );
+}
+
+// روابط صفحات الأقسام اللي فيها إعلانات (لخريطة الموقع)
+async function landingSitemapUrls(env) {
+  const [cats, breeds, cities, rows] = await Promise.all([
+    rest(env, 'categories?select=id,slug&is_active=eq.true'),
+    rest(env, 'breeds?select=id,name_ar,category_id&is_active=eq.true'),
+    rest(env, 'cities?select=id,name_ar&is_active=eq.true'),
+    rest(
+      env,
+      `ads?select=category_id,breed_id,city_id,country_code&status=eq.active&blocked_at=is.null&bumped_at=gt.${encodeURIComponent(hourCutoff())}&limit=10000`,
+    ),
+  ]);
+  const catSlug = new Map(cats.filter((c) => LAND_CATS.includes(c.slug)).map((c) => [c.id, c.slug]));
+  const breedName = new Map(breeds.map((b) => [b.id, b.name_ar]));
+  const cityName = new Map(cities.map((c) => [c.id, c.name_ar]));
+  const ccOf = Object.fromEntries(Object.entries(LAND_COUNTRIES).map(([k, v]) => [v.code, k]));
+  const urls = new Set(LAND_CATS.map((s) => SITE + landPath('sa', s)));
+  for (const r of rows) {
+    const slug = catSlug.get(r.category_id);
+    const cc = ccOf[r.country_code];
+    if (!slug || !cc) continue;
+    urls.add(SITE + landPath(cc, slug));
+    if (breedName.has(r.breed_id)) urls.add(SITE + landPath(cc, slug, breedName.get(r.breed_id)));
+    if (cityName.has(r.city_id)) urls.add(SITE + landPath(cc, slug, cityName.get(r.city_id)));
+  }
+  return [...urls];
 }
