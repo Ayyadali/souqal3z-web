@@ -27,7 +27,7 @@ export default {
 
     if (request.method === 'GET' || request.method === 'HEAD') {
       const go = url.pathname.match(/^\/go\/([a-z0-9-]{2,30})\/?$/);
-      if (go) return goPage(go[1], request, env);
+      if (go) return goRedirect(go[1], request, env, ctx);
       // روابط تفتح التطبيق مباشرة (آيفون وأندرويد)
       if (url.pathname === '/.well-known/apple-app-site-association' || url.pathname === '/apple-app-site-association') {
         return json(appleAppSiteAssociation(env));
@@ -47,6 +47,24 @@ export default {
 };
 
 const IOS_STORE = 'https://apps.apple.com/app/id6832979469';
+
+// رابط الحملة: الجوال يروح للمتجر مباشرة (آيفون ← App Store، أندرويد ← Google Play) بعد ما ننحسب الوصول
+// الكمبيوتر والروبوتات (معاينة الروابط) ياخذون صفحة الحملة بدون عدّ من الخادم
+const BOT = /bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|curl|wget|python|headless/i;
+function goRedirect(slug, request, env, ctx) {
+  const ua = request.headers.get('user-agent') || '';
+  const android = /android/i.test(ua);
+  const ios = /iphone|ipad|ipod/i.test(ua);
+  if ((!android && !ios) || BOT.test(ua)) return goPage(slug, request, env);
+  if (request.method === 'GET') {
+    ctx.waitUntil(countCampaign(slug, 'view', request, env).then(() => countCampaign(slug, 'click', request, env)));
+  }
+  const referrer = encodeURIComponent(`utm_source=${slug}&utm_campaign=${slug}`);
+  const target = android
+    ? `https://play.google.com/store/apps/details?id=${env.ANDROID_PACKAGE}&referrer=${referrer}`
+    : IOS_STORE;
+  return new Response(null, { status: 302, headers: { Location: target, 'Cache-Control': 'no-store' } });
+}
 
 // صفحة الحملة: زر التحميل يفتح متجر جوال الزائر، واسم الحملة يظهر في تقارير Google Play
 async function goPage(slug, request, env) {
