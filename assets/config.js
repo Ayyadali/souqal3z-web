@@ -73,21 +73,12 @@ window.souqStoreButtons = function () {
   });
 };
 
-// قياس «إعلانات Google»: يُحسب تحويل عند الضغط على زر App Store أو Google Play فقط (مذكور في سياسة الخصوصية)
+// قياس «إعلانات Google» (العلامة نفسها في <head> كل صفحة): تحويل عند الضغط على زر App Store أو Google Play فقط
 (function () {
-  var ADS_ID = 'AW-969689903';
   var SEND_TO = 'AW-969689903/2TjpCKHyys0dEK-Wsc4D';
-  window.dataLayer = window.dataLayer || [];
-  window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
-  window.gtag('js', new Date());
-  window.gtag('config', ADS_ID);
-  var s = document.createElement('script');
-  s.async = true;
-  s.src = 'https://www.googletagmanager.com/gtag/js?id=' + ADS_ID;
-  (document.head || document.documentElement).appendChild(s);
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-    if (!a || !/apps\.apple\.com|play\.google\.com/.test(a.href)) return;
+    if (!a || !/apps\.apple\.com|play\.google\.com/.test(a.href) || typeof window.gtag !== 'function') return;
     window.gtag('event', 'conversion', { send_to: SEND_TO, value: 1.0, currency: 'SAR', transport_type: 'beacon' });
   }, true);
 })();

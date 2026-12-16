@@ -464,6 +464,14 @@ function shell({ title, description, canonical, ogTitle, image, imageAlt, ogType
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/config.js"></script>
   ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>` : ''}
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=AW-969689903"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'AW-969689903');
+  </script>
 </head>
 <body>
   <header class="topbar">
